@@ -1,5 +1,5 @@
-/* Qberries Lunch Admin · shell cache v24. No cachea la API. */
-var CACHE = "qberries-shell-v24";
+/* Qberries Lunch Admin · shell cache v26. No cachea la API. */
+var CACHE = "qberries-shell-v26";
 var SHELL = [
   "./",
   "./index.html",

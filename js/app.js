@@ -78,7 +78,7 @@
   var CATALOG_SUPS = [];
   var CATALOG_HALLS = [];
   var CATALOG_FUNDOS = [];
-  var FUNDOS = ["LICAPA I", "LICAPA II", "LICAPA III"];
+  var FUNDOS = ["LICAPA I", "LICAPA II", "LICAPA III", "LICAPA IV"];
   var teamDestChoice = {};
   function sedeOfSupervisor(name) {
     if (SUPERVISOR_SEDE[name]) return SUPERVISOR_SEDE[name];
@@ -150,12 +150,13 @@
   }
   function applyDestLocal(supervisor, sede, fundo) {
     var want = fold(supervisor);
+    var dest = hallWriteParts(sede, fundo);
     var next = ALL.map(function (r) {
       if (r.date !== TODAY || r.status === "cancelled") return r;
       if (fold(r.supervisor) !== want) return r;
       return Object.assign({}, r, {
-        sede: sede || r.sede,
-        fundo: fundo || r.fundo,
+        sede: dest.sede || r.sede,
+        fundo: dest.fundo || r.fundo,
       });
     });
     applyRows(next, { render: true });
@@ -170,6 +171,67 @@
       return true;
     });
   }
+  var HALLS_POR_FUNDO = {
+    "LICAPA I": [
+      "Comedor 1",
+      "Comedor 2",
+      "Comedor 3",
+      "Comedor 4",
+      "Comedor 5",
+      "Galpon",
+      "Oficina Tecnica",
+      "Comedor Administrativo",
+      "Comedor de Inducción",
+    ],
+    "LICAPA II": [
+      "Comedor 6",
+      "Comedor 7",
+      "Comedor 8",
+      "Comedor 9",
+      "Comedor 10",
+      "Comedor Principal - II",
+    ],
+    "LICAPA III": ["Comedor 11"],
+    "LICAPA IV": ["Comedor 1"],
+  };
+  function hallFundoName(raw) {
+    var mark = fundoMark(raw);
+    if (mark === "I" || mark === "II" || mark === "III" || mark === "IV") return "LICAPA " + mark;
+    var text = String(raw || "").replace(/\s+/g, " ").trim();
+    return text;
+  }
+  function hallPlaceKey(sede, fundo) {
+    var hall = String(sede || "").replace(/\s+/g, " ").trim();
+    var name = hallFundoName(fundo);
+    if (!hall) return name;
+    if (!name) return hall;
+    return hall + " · " + name;
+  }
+  function hallPlaceParts(key) {
+    var raw = String(key || "").trim();
+    var bits = raw.split(/\s*[·•]\s*/);
+    if (bits.length >= 2 && /^licapa\s+/i.test(bits[bits.length - 1])) {
+      return {
+        sede: bits.slice(0, -1).join(" · "),
+        fundo: hallFundoName(bits[bits.length - 1]) || bits[bits.length - 1],
+      };
+    }
+    return { sede: raw, fundo: "" };
+  }
+  function hallPlaceLabel(sede, fundo) {
+    return hallPlaceKey(sede, fundo);
+  }
+  function hallWriteParts(sede, fundo) {
+    var parts = hallPlaceParts(sede);
+    return {
+      sede: parts.sede || String(sede || "").trim(),
+      fundo: hallFundoName(parts.fundo || fundo) || String(parts.fundo || fundo || "").trim(),
+    };
+  }
+  function hallsForFundo(fundo) {
+    var name = hallFundoName(fundo);
+    return (HALLS_POR_FUNDO[name] || []).slice();
+  }
   function hallNames() {
     var seen = {};
     var list = [];
@@ -179,10 +241,18 @@
       seen[name] = true;
       list.push(name);
     }
-    SEDES.forEach(add);
-    CATALOG_HALLS.forEach(add);
+    FUNDOS.forEach(function (fundo) {
+      hallsForFundo(fundo).forEach(function (sede) {
+        add(hallPlaceKey(sede, fundo));
+      });
+    });
+    CATALOG_HALLS.forEach(function (sede) {
+      var raw = String(sede || "").trim();
+      if (!raw) return;
+      if (hallPlaceParts(raw).fundo) add(raw);
+    });
     ALL.forEach(function (r) {
-      add(r.sede);
+      add(hallPlaceKey(r.sede, r.fundo));
     });
     return list;
   }
@@ -282,7 +352,11 @@
     return !!findVendor(id);
   }
   function vendorOfHall(name) {
-    return String(kitchenVendors[name] || "");
+    var key = String(name || "");
+    if (kitchenVendors[key]) return String(kitchenVendors[key] || "");
+    var sede = hallPlaceParts(key).sede;
+    if (sede && kitchenVendors[sede]) return String(kitchenVendors[sede] || "");
+    return "";
   }
   function setHallVendor(hall, vendorId, opts) {
     hall = String(hall || "").trim();
@@ -507,14 +581,17 @@
     var halls = [];
     var seen = {};
     names.forEach(function (name) {
-      var n = hallNumber(name);
-      var label = n ? String(n) : String(name || "").replace(/^comedor\s+/i, "").trim();
+      var parts = hallPlaceParts(name);
+      var n = hallNumber(parts.sede || name);
+      var label = n ? String(n) : String(parts.sede || name || "").replace(/^comedor\s+/i, "").trim();
+      var mark = fundoMark(parts.fundo);
+      if (mark) label += " · " + mark;
       if (!label || seen[label]) return;
       seen[label] = true;
-      halls.push({ n: n || 100000, label: label });
+      halls.push({ n: n || 100000, label: label, fundo: fundoRank(mark) });
     });
     halls.sort(function (a, b) {
-      return a.n - b.n || a.label.localeCompare(b.label, "es");
+      return a.n - b.n || a.fundo - b.fundo || a.label.localeCompare(b.label, "es");
     });
     return halls.map(function (hall) {
       return hall.label;
@@ -1106,10 +1183,8 @@
   }
   function destLabel(s) {
     var hall = primaryComedor(s.comedores);
-    var bits = [];
-    if (hall) bits.push(hall);
-    if (s.fundo) bits.push(s.fundo);
-    return bits.join(" · ");
+    if (hall) return hall;
+    return String((s && s.fundo) || "").trim();
   }
   function closeTeamPick(kind) {
     var pick = document.getElementById("team-" + kind + "-pick");
@@ -1135,7 +1210,7 @@
     btn.setAttribute("aria-expanded", "true");
     menu.hidden = false;
   }
-  function setTeamPick(kind, value) {
+  function paintTeamPick(kind, value) {
     var hidden = document.getElementById("team-" + kind);
     var text = document.getElementById("team-" + kind + "-text");
     var pick = document.getElementById("team-" + kind + "-pick");
@@ -1150,11 +1225,31 @@
         opt.setAttribute("aria-selected", on ? "true" : "false");
       });
     }
-    closeTeamPick(kind);
+  }
+  function setTeamPick(kind, value) {
+    var v = String(value || "").trim();
     var modal = document.getElementById("team-modal");
     var supervisor = modal ? modal.getAttribute("data-supervisor") || "" : "";
-    if (kind === "comedor") rememberTeamDest(supervisor, v, "");
-    else if (kind === "fundo") rememberTeamDest(supervisor, "", v);
+    if (kind === "comedor") {
+      var picked = hallWriteParts(v, "");
+      var place = picked.fundo ? hallPlaceKey(picked.sede, picked.fundo) : v;
+      paintTeamPick("comedor", place);
+      rememberTeamDest(supervisor, picked.sede, picked.fundo);
+      if (picked.fundo) paintTeamPick("fundo", picked.fundo);
+    } else if (kind === "fundo") {
+      paintTeamPick("fundo", v);
+      rememberTeamDest(supervisor, "", v);
+      var hallEl = document.getElementById("team-comedor");
+      var currentHall = hallWriteParts(hallEl ? hallEl.value : "", v);
+      var allowed = hallsForFundo(v);
+      var nextSede = currentHall.sede;
+      if (allowed.length && allowed.indexOf(nextSede) === -1) nextSede = allowed[0];
+      if (nextSede) paintTeamPick("comedor", hallPlaceKey(nextSede, v));
+      rememberTeamDest(supervisor, nextSede, v);
+    } else {
+      paintTeamPick(kind, v);
+    }
+    closeTeamPick(kind);
   }
   function fillTeamDest(forcedSede, forcedFundo) {
     var modal = document.getElementById("team-modal");
@@ -1166,8 +1261,12 @@
       return fold(n) !== "garita";
     });
     var fundos = fundoNames();
-    var sede = String(forcedSede || choice.sede || duty.sede || "").trim();
-    var fundo = String(forcedFundo || choice.fundo || duty.fundo || "").trim();
+    var dest = hallWriteParts(
+      forcedSede || choice.sede || duty.sede || "",
+      forcedFundo || choice.fundo || duty.fundo || ""
+    );
+    var sede = hallPlaceKey(dest.sede, dest.fundo);
+    var fundo = dest.fundo || fundos[0] || "";
     function pickInList(list, current) {
       var i;
       var want = fold(current);
@@ -1209,8 +1308,9 @@
     var fundoEl = document.getElementById("team-fundo");
     var btn = document.getElementById("team-dest-btn");
     if (!supervisor || !hallEl || !fundoEl) return Promise.resolve(false);
-    var sede = String(hallEl.value || "").trim();
-    var fundo = String(fundoEl.value || "").trim();
+    var dest = hallWriteParts(hallEl.value, fundoEl.value);
+    var sede = dest.sede;
+    var fundo = dest.fundo;
     if (!sede && !fundo) {
       toast("Elige un comedor o un fundo.");
       return Promise.resolve(false);
@@ -1437,10 +1537,12 @@
   }
   function comedorScreenName(value, rawName) {
     var raw = String(rawName || "").trim();
-    var numbered = raw.match(/^comedor\s+(\d+)$/i);
+    var parts = hallPlaceParts(raw);
+    var sede = parts.sede || raw;
+    var numbered = sede.match(/^comedor\s+(\d+)$/i);
     if (numbered) return "Comedor " + numbered[1];
     if (value != null && /^\d+$/.test(String(value))) return "Comedor " + value;
-    return raw || String(value || "");
+    return sede || String(value || "");
   }
   function bumpSup(map, name) {
     if (!map[name]) {
@@ -1471,7 +1573,10 @@
           var delta = nextCopies - already;
           prev.menus = nextCopies;
           if (delta > 0) {
-            var hallPrev = bumpHall(hallsMap, prev.sede || sedeOfSupervisor(prev.supervisor));
+            var hallPrev = bumpHall(
+              hallsMap,
+              hallPlaceKey(prev.sede || sedeOfSupervisor(prev.supervisor), prev.fundo)
+            );
             var supPrev = bumpSup(supMap, prev.supervisor);
             hallPrev.meals += delta;
             supPrev.meals += delta;
@@ -1497,7 +1602,7 @@
         return;
       }
       list.push(r);
-      var h = bumpHall(hallsMap, r.sede || sedeOfSupervisor(r.supervisor));
+      var h = bumpHall(hallsMap, hallPlaceKey(r.sede || sedeOfSupervisor(r.supervisor), r.fundo));
       h.meals += copies;
       if (r.extra) h.extras += copies;
       else h.regular += copies;
@@ -1546,11 +1651,14 @@
         return h;
       })
       .sort(function (a, b) {
-        var ia = SEDES.indexOf(a.name);
-        var ib = SEDES.indexOf(b.name);
-        if (ia !== -1 && ib !== -1) return ia - ib;
-        if (ia !== -1) return -1;
-        if (ib !== -1) return 1;
+        var pa = hallPlaceParts(a.name);
+        var pb = hallPlaceParts(b.name);
+        var na = hallNumber(pa.sede);
+        var nb = hallNumber(pb.sede);
+        if (na && nb && na !== nb) return na - nb;
+        var fa = fundoRank(fundoMark(pa.fundo));
+        var fb = fundoRank(fundoMark(pb.fundo));
+        if (fa !== fb) return fa - fb;
         return a.name.localeCompare(b.name, "es");
       });
     var hallsActive = halls
@@ -2654,15 +2762,18 @@
     }
     return names.map(function (name) {
       var box = s.comedores[name] || {};
-      var n = hallNumber(name);
+      var parts = hallPlaceParts(name);
+      var n = hallNumber(parts.sede || name);
+      var etapa = fundoRank(fundoMark(parts.fundo || etapaDe(box.fundos, s.fundo)));
       return {
         supervisor: s.supervisor,
-        comedor: hallExportLabel(name),
-        etapa: etapaDe(box.fundos, s.fundo),
+        comedor: hallExportLabel(parts.sede || name),
+        etapa: etapa <= 10 ? etapa : (parts.fundo || etapaDe(box.fundos, s.fundo)),
         cantidad: Number(box.meals) || 0,
         _sup: fold(s.supervisor),
         _hall: n || 100000,
-        _name: hallExportLabel(name),
+        _name: hallExportLabel(parts.sede || name),
+        _fundoRank: fundoRank(fundoMark(parts.fundo)),
       };
     });
   }
@@ -2725,12 +2836,14 @@
   }
   function comedorExportRows() {
     return byComedor(viewRows(), viewDay()).map(function (c) {
-      var parts = splitComedorLabel(c.name);
+      var place = hallPlaceParts(c.name);
+      var parts = splitComedorLabel(place.sede || c.name);
       var comidas = Number(c.meals) || 0;
+      var fundo = hallFundoName(place.fundo) || hallFundoText(c) || parts.fundo;
       return {
-        comedor: parts.comedor === "" || parts.comedor == null ? c.name : parts.comedor,
-        screenComedor: comedorScreenName(parts.comedor, c.name),
-        fundo: hallFundoText(c) || parts.fundo,
+        comedor: parts.comedor === "" || parts.comedor == null ? (place.sede || c.name) : parts.comedor,
+        screenComedor: comedorScreenName(parts.comedor, place.sede || c.name),
+        fundo: fundo,
         personas: Number(c.personas) || 0,
         extras: Number(c.extras) || 0,
         comidas: comidas,
@@ -2787,7 +2900,7 @@
         trabajador: parts.full || r.name,
         comidas: mealCopies(r),
         supervisor: r.supervisor || "",
-        comedor: r.sede || "",
+        comedor: hallPlaceLabel(r.sede, r.fundo) || r.sede || "",
         tipo: st.text || "",
         hora: r.time || "",
       };
@@ -3169,7 +3282,7 @@
           '"><span>' +
           esc(name) +
           "</span><small>" +
-          esc(sedeOfSupervisor(name)) +
+          esc(hallPlaceLabel(sedeOfSupervisor(name), dutyOf(name).fundo) || sedeOfSupervisor(name)) +
           "</small></button>"
         );
       }).join("");
@@ -3580,7 +3693,7 @@
               "</small><small>" +
               esc(r.supervisor) +
               '</small><small class="notice-hall">' +
-              esc(r.sede || "") +
+              esc(hallPlaceLabel(r.sede, r.fundo) || r.sede || "") +
               '</small></div><div class="notice-time">' +
               esc(r.time) +
               "</div></article>"
@@ -4460,6 +4573,8 @@
     comedorCounts: comedorCounts,
     totals: totals,
     dayView: dayView,
+    hallPlaceKey: hallPlaceKey,
+    hallWriteParts: hallWriteParts,
     applyRows: applyRows,
     api: root.QberriesApi,
     useApi: function (url, ms) {
